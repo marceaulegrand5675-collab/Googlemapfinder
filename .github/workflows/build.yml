@@ -1,0 +1,15 @@
+name: APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y aapt zipalign apksigner dalvik-exchange android-sdk-platform-23
+      - run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Googlemapfinder
+          path: Googlemapfinder.apk
