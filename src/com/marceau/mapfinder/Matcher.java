@@ -11,9 +11,15 @@ import java.util.concurrent.Callable;
 
 /** Recherche d'une vignette 14x14 dans une grande carte (corrélation normalisée, plusieurs échelles). */
 public class Matcher {
-    static final int N = 14;
-    static final int MAX_SIZE = 112;
+    /** Côté de la vignette : sa taille réelle si elle est carrée (8 à 32), sinon 14. */
+    public static int side(int w, int h) {
+        return w == h && w >= 8 && w <= 32 ? w : 14;
+    }
+
+        static final int MAX_SIZE = 112;
     static final int KEEP = 40;
+    public static final int MAX_HITS = 10;
+    public static final double MIN_SCORE = 0.60;
 
     public static class Hit {
         public final double x, y, size, score;
@@ -23,8 +29,7 @@ public class Matcher {
     }
 
     public static class Result {
-        public Hit best;
-        public double second = -1; // meilleur score ailleurs sur la carte
+        public final List<Hit> hits = new ArrayList<Hit>(); // endroits distincts, du meilleur au moins bon
     }
 
     /** Images intégrales RGB : moyenne d'un rectangle en temps constant. */
@@ -62,6 +67,7 @@ public class Matcher {
 
     /** Vignette centrée par canal et de norme 1. Renvoie null si l'image est quasi unie. */
     static float[][] prepare(int[] argb, int w, int h) {
+        int N = side(w, h);
         Integral in = new Integral(argb, w, h);
         float[][] p = new float[3][N * N];
         double energy = 0;
@@ -87,6 +93,7 @@ public class Matcher {
 
     /** Score d'une fenêtre 14x14 lue dans les plans img (largeur w) à la position off. */
     static double score(float[][] p, float[][] img, int w, int off) {
+        int N = (int) Math.round(Math.sqrt(p[0].length));
         double num = 0, var = 0;
         for (int c = 0; c < 3; c++) {
             float[] a = img[c], q = p[c];
@@ -122,6 +129,7 @@ public class Matcher {
     }
 
     static List<Hit> scan(float[][] p, Integral in, double size) {
+        int N = (int) Math.round(Math.sqrt(p[0].length));
         double step = size / N;
         int w = (int) (in.w / step), h = (int) (in.h / step);
         List<Hit> top = new ArrayList<Hit>();
@@ -148,6 +156,7 @@ public class Matcher {
     }
 
     static Hit refine(float[][] p, Integral in, Hit seed) {
+        int N = (int) Math.round(Math.sqrt(p[0].length));
         Hit best = seed;
         float[][] win = new float[3][N * N];
         double r = seed.size / N;
@@ -176,7 +185,7 @@ public class Matcher {
         List<Hit> all = new ArrayList<Hit>();
         try {
             List<Future<List<Hit>>> jobs = new ArrayList<Future<List<Hit>>>();
-            for (double s = N; s <= MAX_SIZE; s *= 1.05) {
+            for (double s = Math.round(Math.sqrt(p[0].length)); s <= MAX_SIZE; s *= 1.05) {
                 final double size = s;
                 jobs.add(pool.submit(new Callable<List<Hit>>() {
                     public List<Hit> call() { return scan(p, in, size); }
@@ -194,15 +203,17 @@ public class Matcher {
         for (int i = 0; i < Math.min(150, all.size()); i++) refined.add(refine(p, in, all.get(i)));
         Collections.sort(refined, byScore);
         Result res = new Result();
-        if (refined.isEmpty()) return res;
-        res.best = refined.get(0);
-        Hit b = res.best;
         refined.addAll(all);
+        Collections.sort(refined, byScore);
         for (Hit o : refined) {
-            double d = Math.max(b.size, o.size);
-            if (Math.abs(o.x + o.size / 2 - b.x - b.size / 2) > d
-                    || Math.abs(o.y + o.size / 2 - b.y - b.size / 2) > d)
-                res.second = Math.max(res.second, o.score);
+            if (res.hits.size() == MAX_HITS || o.score < MIN_SCORE) break;
+            boolean distinct = true;
+            for (Hit k : res.hits) {
+                double d = Math.max(k.size, o.size);
+                if (Math.abs(o.x + o.size / 2 - k.x - k.size / 2) <= d
+                        && Math.abs(o.y + o.size / 2 - k.y - k.size / 2) <= d) distinct = false;
+            }
+            if (distinct) res.hits.add(o);
         }
         return res;
     }

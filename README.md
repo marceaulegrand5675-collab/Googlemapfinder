@@ -1,14 +1,14 @@
 # Googlemapfinder
 
-Appli Android qui retrouve une vignette de 14×14 pixels sur une capture de carte, hors ligne.
+Appli Android qui retrouve une vignette de 14×14 ou 16×16 pixels sur une capture de carte, hors ligne.
 
 **Télécharger :** `Googlemapfinder.apk` (Android 7 ou plus).
 
 ## Utilisation
-1. Choisir l'image 14×14.
+1. Choisir la vignette (exemple : `test/vignette16.png`).
 2. Choisir une capture d'écran de la zone où chercher (nord en haut, sans boutons par-dessus si possible).
 3. Facultatif : saisir le GPS des coins haut gauche et bas droit de la capture.
-4. « Trouver ».
+4. « Trouver » : jusqu'à 10 correspondances sont numérotées.
 
 ## Limites
 - L'appli ne cherche **pas dans le monde entier** : uniquement dans la capture fournie.

@@ -18,9 +18,9 @@ public class MatcherTest {
                 if (p == null) continue;
                 t++; total++;
                 Matcher.Result res = Matcher.find(p, pix, 900, 1400);
-                boolean good = Math.abs(res.best.x - x) <= size / 4.0 && Math.abs(res.best.y - y) <= size / 4.0;
+                boolean good = Math.abs(res.hits.get(0).x - x) <= size / 4.0 && Math.abs(res.hits.get(0).y - y) <= size / 4.0;
                 if (good) ok++;
-                System.out.printf("taille %d : %s score %.3f second %.3f%n", size, good ? "ok " : "RATE", res.best.score, res.second);
+                System.out.printf("taille %d : %s score %.3f second %.3f%n", size, good ? "ok " : "RATE", res.hits.get(0).score, second(res));
             }
         }
         BufferedImage other = draw(new Random(99), 200, 200);
@@ -28,16 +28,32 @@ public class MatcherTest {
             float[][] p = prepare(scale(other.getSubimage(r.nextInt(150), r.nextInt(150), 42, 42)));
             if (p == null) continue;
             Matcher.Result res = Matcher.find(p, pix, 900, 1400);
-            if (res.best.score >= 0.92 && res.best.score - res.second >= 0.04) falseSure++;
-            System.out.printf("absent : score %.3f second %.3f%n", res.best.score, res.second);
+            if (res.hits.isEmpty()) continue;
+            if (res.hits.get(0).score >= 0.92 && res.hits.get(0).score - second(res) >= 0.04) falseSure++;
+            System.out.printf("absent : score %.3f second %.3f%n", res.hits.get(0).score, second(res));
         }
+        // Vignette réelle 16x16, collée agrandie (x3) sur la carte : test logiciel, pas une localisation.
+        BufferedImage real = javax.imageio.ImageIO.read(new java.io.File("test/vignette16.png"));
+        BufferedImage with = draw(new Random(1), 900, 1400);
+        Graphics2D g = with.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g.drawImage(real, 300, 500, 48, 48, null);
+        g.dispose();
+        float[][] q = prepare(real);
+        Matcher.Result v = Matcher.find(q, with.getRGB(0, 0, 900, 1400, null, 0, 900), 900, 1400);
+        boolean found = Math.abs(v.hits.get(0).x - 300) <= 4 && Math.abs(v.hits.get(0).y - 500) <= 4;
+        System.out.printf("vignette16 : %s score %.3f%n", found ? "ok" : "RATE", v.hits.get(0).score);
+        if (!found) System.exit(1);
         System.out.println("retrouvees " + ok + "/" + total + ", faux positifs surs " + falseSure);
         if (ok < total * 0.8 || falseSure > 0) System.exit(1);
+    }
+    static double second(Matcher.Result r) {
+        return r.hits.size() > 1 ? r.hits.get(1).score : -1;
     }
     static float[][] prepare(BufferedImage b) throws Exception {
         java.lang.reflect.Method m = Matcher.class.getDeclaredMethod("prepare", int[].class, int.class, int.class);
         m.setAccessible(true);
-        return (float[][]) m.invoke(null, b.getRGB(0, 0, 14, 14, null, 0, 14), 14, 14);
+        return (float[][]) m.invoke(null, b.getRGB(0, 0, b.getWidth(), b.getHeight(), null, 0, b.getWidth()), b.getWidth(), b.getHeight());
     }
     static BufferedImage scale(BufferedImage src) {
         BufferedImage out = new BufferedImage(14, 14, BufferedImage.TYPE_INT_RGB);

@@ -27,8 +27,8 @@ public class MainActivity extends Activity {
     private ImageView patchView, mapView;
     private TextView patchInfo, status;
     private EditText topLeft, bottomRight;
-    private Button search, open, pickPatch, pickMap;
-    private String mapsUrl;
+    private Button search, pickPatch, pickMap;
+    private LinearLayout links;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
         int pad = dp(16);
         root.setPadding(pad, pad, pad, pad);
 
-        pickPatch = button(root, "1. Choisir l'image 14×14");
+        pickPatch = button(root, "1. Choisir la vignette (14×14 ou 16×16)");
         patchView = new ImageView(this);
         root.addView(patchView, new LinearLayout.LayoutParams(dp(112), dp(112)));
         patchInfo = text(root, "");
@@ -55,8 +55,9 @@ public class MainActivity extends Activity {
         search = button(root, "3. Trouver");
         status = text(root, "");
         status.setTextSize(17);
-        open = button(root, "Ouvrir dans Google Maps");
-        open.setVisibility(View.GONE);
+        links = new LinearLayout(this);
+        links.setOrientation(LinearLayout.VERTICAL);
+        root.addView(links, new LinearLayout.LayoutParams(-1, -2));
 
         pickPatch.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { pick(PICK_PATCH); }
@@ -67,16 +68,6 @@ public class MainActivity extends Activity {
         search.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { search(); }
         });
-        open.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(mapsUrl)));
-                } catch (Exception e) {
-                    status.setText("Aucune appli pour ouvrir la carte : " + mapsUrl);
-                }
-            }
-        });
-
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
         setContentView(scroll);
@@ -122,15 +113,16 @@ public class MainActivity extends Activity {
         try {
             Bitmap b = load(data.getData());
             status.setText("");
-            open.setVisibility(View.GONE);
+            links.removeAllViews();
             if (code == PICK_PATCH) {
                 patch = b;
                 BitmapDrawable d = new BitmapDrawable(getResources(), b);
                 d.setFilterBitmap(false);
                 patchView.setImageDrawable(d);
-                patchInfo.setText(b.getWidth() == 14 && b.getHeight() == 14 ? "14×14 : OK"
+                int n = Matcher.side(b.getWidth(), b.getHeight());
+                patchInfo.setText(b.getWidth() == n && b.getHeight() == n ? n + "×" + n + " : OK"
                         : "Image de " + b.getWidth() + "×" + b.getHeight()
-                        + " : elle sera réduite à 14×14.");
+                        + " : elle sera réduite à 14×14. Recadre-la sur les seuls pixels.");
             } else {
                 map = b;
                 mapView.setImageBitmap(b);
@@ -167,6 +159,15 @@ public class MainActivity extends Activity {
         return p;
     }
 
+    private void openMaps(String coords) {
+        String url = "https://www.google.com/maps/search/?api=1&query=" + coords;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            status.setText("Aucune appli pour ouvrir la carte : " + url);
+        }
+    }
+
     /** Lit "lat, lon". Renvoie null si le texte est invalide. */
     private static double[] parse(String s) {
         String[] p = s.trim().split("\\s*[,;]\\s*|\\s+");
@@ -198,7 +199,7 @@ public class MainActivity extends Activity {
         }
         final String a = topLeft.getText().toString(), b = bottomRight.getText().toString();
         busy(true);
-        open.setVisibility(View.GONE);
+        links.removeAllViews();
         mapView.setImageBitmap(m);
         status.setText("Recherche en cours (cela peut prendre une minute)…");
         new Thread(new Runnable() {
@@ -219,43 +220,53 @@ public class MainActivity extends Activity {
 
     private void show(Bitmap m, Matcher.Result r, String a, String b) {
         busy(false);
-        if (r == null || r.best == null) {
+        if (r == null) {
             status.setText("La recherche a échoué (carte trop petite ou mémoire insuffisante).");
             return;
         }
-        Matcher.Hit h = r.best;
-        if (h.score < 0.80) {
-            status.setText("Pas trouvé sur cette carte.");
+        if (r.hits.isEmpty()) {
+            status.setText("Aucune correspondance sur cette carte.");
             return;
         }
-        boolean sure = h.score >= 0.92 && h.score - r.second >= 0.04;
-        String msg = sure ? "Trouvé (cadre rouge)." : "Incertain : vérifie le cadre rouge.";
-        msg += String.format(Locale.FRANCE, "\nRessemblance : %.0f %%", h.score * 100);
-        if (r.second > 0) {
-            msg += String.format(Locale.FRANCE, " (meilleur autre endroit : %.0f %%)", r.second * 100);
-        }
+        double[] tl = parse(a), br = parse(b);
+        boolean geo = tl != null && br != null && tl[0] > br[0];
+        double first = r.hits.get(0).score;
+        double second = r.hits.size() > 1 ? r.hits.get(1).score : -1;
+        String msg = first >= 0.92 && first - second >= 0.04
+                ? "Le n°1 se détache nettement." : "Aucune certitude : vérifie chaque cadre.";
 
         Bitmap out = m.copy(Bitmap.Config.ARGB_8888, true);
         Canvas c = new Canvas(out);
-        Paint paint = new Paint();
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setColor(Color.RED);
-        float stroke = Math.max(2, m.getWidth() / 150f);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float stroke = Math.max(2, m.getWidth() / 200f);
         paint.setStrokeWidth(stroke);
-        float x = (float) h.x, y = (float) h.y, s = (float) h.size;
-        c.drawRect(x, y, x + s, y + s, paint);
-        c.drawCircle(x + s / 2, y + s / 2, Math.max(s * 1.5f, stroke * 8), paint);
+        paint.setTextSize(Math.max(16, m.getWidth() / 25f));
+        for (int i = r.hits.size() - 1; i >= 0; i--) {
+            Matcher.Hit h = r.hits.get(i);
+            float x = (float) h.x, y = (float) h.y, s = (float) h.size;
+            paint.setColor(i == 0 ? Color.RED : Color.YELLOW);
+            paint.setStyle(Paint.Style.STROKE);
+            c.drawRect(x, y, x + s, y + s, paint);
+            paint.setStyle(Paint.Style.FILL);
+            c.drawText(String.valueOf(i + 1), x, Math.max(paint.getTextSize(), y - stroke), paint);
+        }
         mapView.setImageBitmap(out);
 
-        double[] tl = parse(a), br = parse(b);
-        if (tl != null && br != null && tl[0] > br[0]) {
-            double[] g = Matcher.gps(tl[0], tl[1], br[0], br[1],
-                    (h.x + h.size / 2) / m.getWidth(), (h.y + h.size / 2) / m.getHeight());
-            String coords = String.format(Locale.US, "%.6f,%.6f", g[0], g[1]);
-            msg += "\nCoordonnées : " + coords;
-            mapsUrl = "https://www.google.com/maps/search/?api=1&query=" + coords;
-            open.setVisibility(View.VISIBLE);
-        } else if (a.length() > 0 || b.length() > 0) {
+        for (int i = 0; i < r.hits.size(); i++) {
+            Matcher.Hit h = r.hits.get(i);
+            String line = String.format(Locale.FRANCE, "n°%d : ressemblance %.0f %%", i + 1, h.score * 100);
+            msg += "\n" + line;
+            if (geo) {
+                double[] g = Matcher.gps(tl[0], tl[1], br[0], br[1],
+                        (h.x + h.size / 2) / m.getWidth(), (h.y + h.size / 2) / m.getHeight());
+                final String coords = String.format(Locale.US, "%.6f,%.6f", g[0], g[1]);
+                Button link = button(links, "Ouvrir le n°" + (i + 1) + " : " + coords);
+                link.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) { openMaps(coords); }
+                });
+            }
+        }
+        if (!geo && (a.length() > 0 || b.length() > 0)) {
             msg += "\nCoordonnées des coins invalides.";
         }
         status.setText(msg);
