@@ -1,4 +1,5 @@
 import com.marceau.mapfinder.Matcher;
+import com.marceau.mapfinder.Sweep;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.util.Random;
@@ -44,6 +45,26 @@ public class MatcherTest {
         boolean found = Math.abs(v.hits.get(0).x - 300) <= 4 && Math.abs(v.hits.get(0).y - 500) <= 4;
         System.out.printf("vignette16 : %s score %.3f%n", found ? "ok" : "RATE", v.hits.get(0).score);
         if (!found) System.exit(1);
+        // Balayage : vignette posée à cheval sur deux tuiles et près d'une limite de pavé.
+        final int[] zone = { 100, 200, 110, 207 };
+        final BufferedImage world = draw(new Random(5), 11 * 256, 8 * 256);
+        Graphics2D gw = world.createGraphics();
+        gw.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        gw.drawImage(real, 5 * 256 - 20, 1100, 48, 48, null);
+        gw.dispose();
+        java.util.List<Sweep.Found> all = Sweep.run(q, zone, 16, new Sweep.Source() {
+            public int[] tile(int z, int x, int y) {
+                return world.getRGB((x - 100) * 256, (y - 200) * 256, 256, 256, null, 0, 256);
+            }
+        }, new Sweep.Progress() {
+            public boolean block(int d, int t, java.util.List<Sweep.Found> b, int m) { return true; }
+        });
+        Sweep.Found f = all.get(0);
+        boolean swept = Math.abs(f.x - (100 * 256 + 1260)) <= 4 && Math.abs(f.y - (200 * 256 + 1100)) <= 4;
+        System.out.printf("balayage : %s score %.3f%n", swept ? "ok" : "RATE", f.score);
+        int[] paris = Sweep.tiles(48.8566, 2.3522, 1, 16);
+        System.out.println("tuile centre Paris z16 : " + paris[0] + "-" + paris[2] + " / " + paris[1] + "-" + paris[3]);
+        if (!swept || paris[0] > 33196 || paris[2] < 33196 || paris[1] > 22546 || paris[3] < 22546) System.exit(1);
         System.out.println("retrouvees " + ok + "/" + total + ", faux positifs surs " + falseSure);
         if (ok < total * 0.8 || falseSure > 0) System.exit(1);
     }
